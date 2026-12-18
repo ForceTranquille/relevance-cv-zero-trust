@@ -1,60 +1,23 @@
-\# Zero-Trust CV Pipeline (ATS Security)
+# Pipeline CV Zero-Trust (Sécurité ATS)
 
+Proposition d'architecture pour l'étape 2 chez Relevance Studio (poste de développeur·se senior — front-end, full-stack et intégrations).
 
+## Le problème de départ
+Quand un candidat dépose un CV sur un portail carrière, on ne peut pas se fier à ce qu'il prétend être. Un fichier de 2 Go, un HTML caché derrière une extension `.pdf` ou un document piégé ne doit jamais s'exécuter dans le navigateur de la recruteuse ni se retrouver accessible depuis un autre compte client (locataire).
 
-Architecture proposée pour l'étape 2 de candidature chez Relevance Studio
+## Parcours d'un fichier, de l'envoi à la lecture
+1. **Entrée et garde-fous** : le navigateur reçoit une URL pré-signée à durée limitée vers `quarantine/{tenant_id}/{upload_id}`. Le plafond de taille coupe net les fichiers hors normes (comme 2 Go) et la vérification des en-têtes binaires (*magic bytes*) filtre les faux formats dès l'arrivée.
+2. **File d'attente et dédoublonnage** : l'envoi déclenche un message vers une file de type Service Bus. Un *worker* idempotent calcule l'empreinte SHA-256 pour éviter de retraiter deux fois le même document.
+3. **Antivirus et nettoyage (CDR)** : passage à l'antivirus, puis reconstruction/aplatissement du PDF (sans JavaScript ni champs interactifs). Un fichier HTML déguisé en PDF est écarté ou isolé plutôt que servi tel quel.
+4. **Classement étanche** : selon le verdict, le fichier part vers `clean/{tenant_id}/{candidate_id}/{doc_id}` (avec chiffrement propre au locataire) ou vers `blocked/`.
+5. **Diffusion maîtrisée** : l'aperçu passe par un domaine distinct, sans cookies de session ATS, avec une `Content-Security-Policy` stricte, `X-Content-Type-Options: nosniff` et une vérification d'accès (`user.tenant_id == doc.tenant_id`).
 
-(\*Développeur·se senior — Front-end, Full-stack et intégrations\*).
+## Si l'antivirus tombe en panne : mode *fail-closed*
+- Le document reste en `SCAN_PENDING` : *circuit breaker*, reprises exponentielles et alerte côté SRE/SecOps.
+- Aucun passage en `CLEAN` et aucun téléchargement du fichier brut tant que la validation n'est pas revenue.
+- Côté recruteuse, la fiche reste consultable avec ses métadonnées et un simple badge *« Analyse de sécurité en cours »*, sans bloquer le reste du travail.
 
-
-
-\## Problème
-
-Un fichier téléversé sur un site carrière (HTML déguisé en PDF, 2 Go, malware) ne doit
-
-jamais s'exécuter dans la session de la recruteuse ni fuiter vers un autre locataire.
-
-
-
-\## Flux de bout en bout
-
-1\. \*\*Ingress \& Quota\*\* : URL pré-signée courte vers un conteneur `quarantine/{tenant\_id}/{upload\_id}`
-
-&#x20;  (plafond de taille + validation des \*magic bytes\*, rejet immédiat des 2 Go).
-
-2\. \*\*Événement \& Idempotence\*\* : publication sur file type Service Bus -> worker idempotent
-
-&#x20;  (déduplication par empreinte SHA-256).
-
-3\. \*\*Scan \& Désarmement (CDR)\*\* : scan AV + réécriture/aplatissement PDF (sans JS ni formulaires) ;
-
-&#x20;  rejet ou isolation d'un HTML déguisé en PDF.
-
-4\. \*\*Promotion cloisonnée\*\* : `clean/{tenant\_id}/{candidate\_id}/{doc\_id}` (chiffrement par locataire)
-
-&#x20;  ou `blocked/`.
-
-5\. \*\*Egress sécurisé\*\* : domaine séparé sans cookies de session ATS, `Content-Security-Policy`
-
-&#x20;  stricte, `X-Content-Type-Options: nosniff`, contrôle ABAC/RBAC (`user.tenant\_id == doc.tenant\_id`).
-
-
-
-\## Panne antivirus (fail-closed)
-
-\- Statut `SCAN\_PENDING`, \*circuit breaker\* + \*retry\* exponentiel, alerte SRE/SecOps.
-
-\- Aucune promotion en `CLEAN` ni téléchargement brut tant que le scan n'est pas validé.
-
-\- UX recruteuse : badge \*« Analyse de sécurité en cours »\* sans bloquer la fiche ni les métadonnées.
-
-
-
-\## Compromis écartés
-
-\- \*\*Scan synchrone HTTP\*\* : \*timeouts\* et saturation mémoire.
-
-\- \*\*Confiance MIME / extension\*\* : contournable (HTML déguisé en PDF).
-
-\- \*\*Fail-open\*\* : risque XSS/malware incompatible avec Loi 25 et SOC 2 Type II.
-
+## Ce qu'on a volontairement écarté
+- **Scanner en direct dans la requête HTTP** : trop exposé aux *timeouts* et aux pics mémoire.
+- **Faire confiance à l'extension ou au `Content-Type`** : trop facile à contourner.
+- **Laisser passer en cas de doute (*fail-open*)** : le risque XSS ou malware colle mal avec la Loi 25 et SOC 2 Type II.
