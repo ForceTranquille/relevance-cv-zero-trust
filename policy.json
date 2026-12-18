@@ -1,0 +1,6 @@
+{
+  "allowed_states": ["UPLOADED", "SCAN_PENDING", "CLEAN", "QUARANTINED", "SCAN_FAILED"],
+  "fail_closed_on_av_outage": true,
+  "max_cv_bytes": 26214400,
+  "tenant_isolation": "strict_prefix_and_rbac"
+}
