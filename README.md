@@ -1,7 +1,5 @@
 # Pipeline CV Zero-Trust (Sécurité ATS)
 
-Proposition d'architecture pour l'étape 2 chez Relevance Studio (poste de développeur·se senior — front-end, full-stack et intégrations).
-
 ## Le problème de départ
 Quand un candidat dépose un CV sur un portail carrière, on ne peut pas se fier à ce qu'il prétend être. Un fichier de 2 Go, un HTML caché derrière une extension `.pdf` ou un document piégé ne doit jamais s'exécuter dans le navigateur de la recruteuse ni se retrouver accessible depuis un autre compte client (locataire).
 
